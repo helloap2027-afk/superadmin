@@ -256,8 +256,8 @@ export function MobileHelpCenterModal({
     }
   };
 
-  const displayName = currentUser?.fullName?.split(" ")[0] || (isBusinessPartner ? "Vinod" : "Ramesh");
-  const avatarLetter = (currentUser?.fullName?.charAt(0) || (isBusinessPartner ? "V" : "R")).toUpperCase();
+  const displayName = currentUser?.fullName?.split(" ")[0] || currentUser?.displayName?.split(" ")[0] || "User";
+  const avatarLetter = (currentUser?.fullName?.charAt(0) || currentUser?.displayName?.charAt(0) || "U").toUpperCase();
 
   return (
     <div className="fixed inset-0 z-50 bg-[#F8FAFC] flex flex-col font-sans max-w-md mx-auto shadow-2xl overflow-hidden animate-in fade-in duration-200">

@@ -945,7 +945,6 @@ export default function MerchantProfilePage() {
                   </label>
                   <select
                     value={business.businessType || "Sole Proprietor"}
-                    value={business.businessType || ""}
                     onChange={(e) => setBusiness({ ...business, businessType: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-[#0076D7]"
                   >

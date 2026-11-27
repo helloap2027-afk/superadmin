@@ -180,7 +180,7 @@ export default function App() {
       if (typeof window !== 'undefined' && window.localStorage) {
         const savedToken = localStorage.getItem('hello_access_token') || localStorage.getItem('hello_mobile_token');
         const savedUserStr = localStorage.getItem('hello_user');
-        
+
         if (savedUserStr) {
           try {
             const parsed = JSON.parse(savedUserStr);
@@ -188,7 +188,7 @@ export default function App() {
               setUser(parsed);
               if (savedToken) setAuthToken(savedToken);
             }
-          } catch {}
+          } catch { }
         }
 
         if (savedToken) {
@@ -509,7 +509,7 @@ export default function App() {
       setPhoneNumber('');
       setFullName('');
       setEmail('');
-      
+
       Alert.alert(
         'Success — Database Record Created',
         `Welcome to HELLO, ${freshUser.fullName || 'Member'}!\nYour identity is stored in MySQL hello_db.`
@@ -1530,7 +1530,7 @@ export default function App() {
                     </View>
 
                     {/* Right: Stacked Login & Register Buttons */}
-                    <View style={{ gap: 8, width: 88, shrink: 0 }}>
+                    <View style={{ gap: 8, width: 88, flexShrink: 0 }}>
                       <TouchableOpacity
                         onPress={() => { setAuthMode('login'); setAuthStep('role'); setIsAuthModalVisible(true); }}
                         activeOpacity={0.8}
@@ -1993,63 +1993,63 @@ export default function App() {
                             <Text style={styles.bizCardTitle} numberOfLines={1}>{biz.name}</Text>
                             <Text style={{ color: '#0076D7', fontSize: 11, fontWeight: 'bold' }}>✓</Text>
                           </View>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
-                          <Text style={{ fontSize: 11, fontWeight: '800', color: '#F59E0B' }}>★ {biz.averageRating || 4.8}</Text>
-                          <Text style={{ fontSize: 10, color: '#64748B' }}>({biz.totalReviews || 45} reviews)</Text>
-                          <Text style={{ fontSize: 10, color: '#CBD5E1' }}>•</Text>
-                          <Text style={{ fontSize: 10, color: '#475569', fontWeight: '600' }} numberOfLines={1}>
-                            {biz.location?.localityName || 'Local'}, {biz.location?.cityName || selectedCity}
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: '#F59E0B' }}>★ {biz.averageRating || 4.8}</Text>
+                            <Text style={{ fontSize: 10, color: '#64748B' }}>({biz.totalReviews || 45} reviews)</Text>
+                            <Text style={{ fontSize: 10, color: '#CBD5E1' }}>•</Text>
+                            <Text style={{ fontSize: 10, color: '#475569', fontWeight: '600' }} numberOfLines={1}>
+                              {biz.location?.localityName || 'Local'}, {biz.location?.cityName || selectedCity}
+                            </Text>
+                          </View>
+                          {biz.description && (
+                            <Text style={styles.bizCardDesc} numberOfLines={2}>{biz.description}</Text>
+                          )}
+                          <Text style={{ fontSize: 10, color: '#0076D7', fontWeight: '700', marginTop: 4 }}>
+                            Tap for Full Profile, Timings & Services →
                           </Text>
                         </View>
-                        {biz.description && (
-                          <Text style={styles.bizCardDesc} numberOfLines={2}>{biz.description}</Text>
-                        )}
-                        <Text style={{ fontSize: 10, color: '#0076D7', fontWeight: '700', marginTop: 4 }}>
-                          Tap for Full Profile, Timings & Services →
-                        </Text>
                       </View>
-                    </View>
 
-                    {/* Action Buttons: Call Now, WhatsApp, Instant Quote */}
-                    <View style={styles.bizButtonRow}>
-                      <TouchableOpacity
-                        onPress={(e) => {
-                          e?.stopPropagation?.();
-                          Alert.alert('Call Merchant', `Dialing ${biz.contacts?.callNumber || biz.primaryPhone || '+91 98480 22334'}...`);
-                        }}
-                        style={styles.bizCallBtn}
-                      >
-                        <Text style={{ fontSize: 11 }}>📞</Text>
-                        <Text style={styles.bizBtnText}>Call</Text>
-                      </TouchableOpacity>
+                      {/* Action Buttons: Call Now, WhatsApp, Instant Quote */}
+                      <View style={styles.bizButtonRow}>
+                        <TouchableOpacity
+                          onPress={(e) => {
+                            e?.stopPropagation?.();
+                            Alert.alert('Call Merchant', `Dialing ${biz.contacts?.callNumber || biz.primaryPhone || '+91 98480 22334'}...`);
+                          }}
+                          style={styles.bizCallBtn}
+                        >
+                          <Text style={{ fontSize: 11 }}>📞</Text>
+                          <Text style={styles.bizBtnText}>Call</Text>
+                        </TouchableOpacity>
 
-                      <TouchableOpacity
-                        onPress={(e) => {
-                          e?.stopPropagation?.();
-                          Alert.alert('WhatsApp Chat', `Opening WhatsApp for ${biz.name}...`);
-                        }}
-                        style={styles.bizWhatsappBtn}
-                      >
-                        <Text style={{ fontSize: 11 }}>💬</Text>
-                        <Text style={styles.bizBtnText}>WhatsApp</Text>
-                      </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={(e) => {
+                            e?.stopPropagation?.();
+                            Alert.alert('WhatsApp Chat', `Opening WhatsApp for ${biz.name}...`);
+                          }}
+                          style={styles.bizWhatsappBtn}
+                        >
+                          <Text style={{ fontSize: 11 }}>💬</Text>
+                          <Text style={styles.bizBtnText}>WhatsApp</Text>
+                        </TouchableOpacity>
 
-                      <TouchableOpacity
-                        onPress={(e) => {
-                          e?.stopPropagation?.();
-                          setEnquiryModalBiz(biz);
-                          setEnquiryPhone(user?.phoneNumber || '');
-                        }}
-                        style={styles.bizQuoteBtn}
-                      >
-                        <Text style={{ fontSize: 11 }}>⚡</Text>
-                        <Text style={styles.bizBtnText}>Get Quote</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })
-            )}
+                        <TouchableOpacity
+                          onPress={(e) => {
+                            e?.stopPropagation?.();
+                            setEnquiryModalBiz(biz);
+                            setEnquiryPhone(user?.phoneNumber || '');
+                          }}
+                          style={styles.bizQuoteBtn}
+                        >
+                          <Text style={{ fontSize: 11 }}>⚡</Text>
+                          <Text style={styles.bizBtnText}>Get Quote</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })
+              )}
             </View>
           </View>
         )}
@@ -2212,7 +2212,7 @@ export default function App() {
       <Modal visible={isAuthModalVisible} transparent animationType="slide">
         <View style={styles.modalBackdrop}>
           <View style={styles.authModalCard}>
-            
+
             {/* Toggle: Sign In vs Register */}
             {authStep !== 'otp' && (
               <View style={styles.authToggleBar}>
@@ -2239,15 +2239,15 @@ export default function App() {
               {authStep === 'role'
                 ? (authMode === 'register' ? 'Join as Customer or Partner' : 'Select Account Type')
                 : authStep === 'phone'
-                ? (authMode === 'register' ? `Register as ${authRole === 'PARTNER' ? 'Business Partner' : 'Customer'}` : `${authRole === 'PARTNER' ? 'Business Partner' : 'Customer'} Login`)
-                : 'Verify Mobile OTP'}
+                  ? (authMode === 'register' ? `Register as ${authRole === 'PARTNER' ? 'Business Partner' : 'Customer'}` : `${authRole === 'PARTNER' ? 'Business Partner' : 'Customer'} Login`)
+                  : 'Verify Mobile OTP'}
             </Text>
             <Text style={styles.authModalSub}>
               {authStep === 'role'
                 ? 'Choose whether you want to use HELLO as a Customer or Business Partner.'
                 : authStep === 'phone'
-                ? 'Directly connected to backend MySQL database.'
-                : `Enter the 6-digit code sent to +91${phoneNumber}.`}
+                  ? 'Directly connected to backend MySQL database.'
+                  : `Enter the 6-digit code sent to +91${phoneNumber}.`}
             </Text>
 
             {authStep === 'role' ? (
@@ -2767,9 +2767,9 @@ export default function App() {
                 <Text style={styles.cmsModalTitle}>
                   {cmsPageData?.title || (
                     activeCmsModal === 'about' ? 'About Hello-Hi' :
-                    activeCmsModal === 'faq' ? 'Frequently Asked Questions' :
-                    activeCmsModal === 'terms' ? 'Terms & Conditions' :
-                    activeCmsModal === 'contact' ? 'Contact & Support' : 'Privacy Policy'
+                      activeCmsModal === 'faq' ? 'Frequently Asked Questions' :
+                        activeCmsModal === 'terms' ? 'Terms & Conditions' :
+                          activeCmsModal === 'contact' ? 'Contact & Support' : 'Privacy Policy'
                   )}
                 </Text>
               </View>
@@ -2830,7 +2830,7 @@ export default function App() {
                 {activeCmsModal === 'contact' ? (
                   <View style={{ marginTop: 10 }}>
                     <Text style={styles.sectionHeaderTitle}>Official Support Helplines</Text>
-                    
+
                     <View style={{ gap: 8, marginVertical: 8 }}>
                       <TouchableOpacity
                         onPress={() => Alert.alert('Dialing Toll Free', 'Connecting to 1800-425-HELLO (43556)...')}

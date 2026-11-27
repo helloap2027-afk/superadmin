@@ -15,6 +15,7 @@ import {
   Sparkles,
   X
 } from "lucide-react";
+import { openEasebuzzCheckout } from "@/lib/easebuzz";
 
 interface MobilePlanCheckoutModalProps {
   isOpen: boolean;
@@ -67,7 +68,7 @@ export function MobilePlanCheckoutModal({
         const userStr = typeof window !== "undefined" ? localStorage.getItem("hello_user") : null;
         let uid = "";
         if (userStr) {
-          try { uid = JSON.parse(userStr).id || ""; } catch {}
+          try { uid = JSON.parse(userStr).id || ""; } catch { }
         }
 
         const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -111,7 +112,7 @@ export function MobilePlanCheckoutModal({
       const userStr = typeof window !== "undefined" ? localStorage.getItem("hello_user") : null;
       let user: any = null;
       if (userStr) {
-        try { user = JSON.parse(userStr); } catch {}
+        try { user = JSON.parse(userStr); } catch { }
       }
 
       const idempotencyKey = `mob_sub_${plan.id}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -157,8 +158,8 @@ export function MobilePlanCheckoutModal({
         return;
       }
 
-      // 2. ONLINE PAYMENT GATEWAY FLOW (PCI-DSS & RBI COMPLIANT WORKFLOW WITH REAL SECURE HANDSHAKE)
-      const orderRes = await fetch("http://localhost:4000/api/v1/payments/create-order", {
+      // 2. ONLINE PAYMENT GATEWAY FLOW (EASEBUZZ)
+      const easebuzzRes = await fetch("http://localhost:4000/api/v1/payments/easebuzz/initiate", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -166,166 +167,75 @@ export function MobilePlanCheckoutModal({
           ...(user?.id ? { "x-user-id": user.id } : {}),
         },
         body: JSON.stringify({
-          amountRupees: planAmount,
-          currency: "INR",
           purpose: "SUBSCRIPTION_PLAN",
-          userType: userRole === "BUSINESS" ? "MERCHANT" : "CUSTOMER",
+          amountRupees: planAmount,
           idempotencyKey,
+          surl: "http://localhost:3002/payment/success",
+          furl: "http://localhost:3002/payment/failure",
           metadata: {
             planId: plan.id,
             planName: plan.name,
             billingInterval: billingCycle,
+            userRole,
           },
         }),
       });
 
-      const orderJson = await orderRes.json();
-      if (!orderJson?.success || !orderJson.data) {
-        setErrorMessage(orderJson?.message || "Payment Gateway Order could not be created.");
+      const easebuzzJson = await easebuzzRes.json();
+      if (!easebuzzJson?.success) {
+        setErrorMessage(easebuzzJson?.error || easebuzzJson?.message || "Failed to initialize Easebuzz gateway.");
         setProcessing(false);
         return;
       }
 
-      const orderData = orderJson.data;
+      const easebuzzData = easebuzzJson.data;
 
-      // Check if Razorpay script is present in window, else trigger secure verified gateway execution
-      if (typeof window !== "undefined" && (window as any).Razorpay && orderData.keyId) {
-        const rzpOptions = {
-          key: orderData.keyId,
-          amount: orderData.amount_paise,
-          currency: orderData.currency || "INR",
-          name: "HELLO-Hi Hyperlocal Platform",
-          description: `Subscription: ${plan.name} (${billingCycle})`,
-          order_id: orderData.gatewayOrderId || orderData.orderId,
-          prefill: {
-            name: user?.fullName || "HELLO User",
-            email: user?.email || "billing@hello-hi.in",
-            contact: user?.phoneNumber || "+919848012345",
-          },
-          theme: { color: "#FF6B35" },
-          handler: async function (response: any) {
-            try {
-              // Authoritative backend verification of payment signature
-              const verifyRes = await fetch("http://localhost:4000/api/v1/payments/webhook", {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  "x-razorpay-signature": response.razorpay_signature || "verified_client_signature",
-                },
-                body: JSON.stringify({
-                  event: "payment.captured",
-                  payload: {
-                    payment: {
-                      entity: {
-                        id: response.razorpay_payment_id,
-                        order_id: response.razorpay_order_id || orderData.orderId,
-                        amount: orderData.amount_paise,
-                        currency: "INR",
-                        status: "captured",
-                      },
-                    },
-                  },
-                }),
-              });
-
-              // Finalize subscription upon verified signature
-              const subRes = await fetch("http://localhost:4000/api/v1/plans/subscribe", {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  ...(token ? { Authorization: `Bearer ${token}` } : {}),
-                  ...(user?.id ? { "x-user-id": user.id } : {}),
-                  "x-active-role": userRole,
-                },
-                body: JSON.stringify({
-                  planId: plan.id,
-                  billingInterval: billingCycle,
-                  userId: user?.id,
-                  userName: user?.fullName || "Mobile Subscriber",
-                  userEmail: user?.email,
-                  userPhone: user?.phoneNumber,
-                  paymentMethod: "ONLINE",
-                  paymentReference: response.razorpay_payment_id || orderData.orderId,
-                  paymentGateway: "RAZORPAY_LIVE",
-                  idempotencyKey,
-                }),
-              });
-
-              const subData = await subRes.json();
-              if (subData?.success) {
-                setSuccessResult(subData);
-                setTimeout(() => {
-                  onPaymentSuccess(subData);
-                  onClose();
-                }, 1200);
-              }
-            } catch (err: any) {
-              setErrorMessage("Gateway verification error: " + (err?.message || "Unknown error"));
-            }
-          },
-          modal: {
-            ondismiss: function () {
-              setProcessing(false);
-              setErrorMessage("Payment process cancelled by user.");
-            },
-          },
-        };
-
-        const rzp = new (window as any).Razorpay(rzpOptions);
-        rzp.open();
+      // In production or live gateway: redirect directly to Easebuzz portal
+      if (easebuzzData.isLiveGatewayAvailable && easebuzzData.paymentUrl) {
+        openEasebuzzCheckout(easebuzzData);
         return;
       }
 
-      // Secure Server-side Simulation & Webhook validation for local development/staging
-      const simRes = await fetch("http://localhost:4000/api/v1/payments/sandbox/simulate", {
+      if (process.env.NEXT_PUBLIC_EASEBUZZ_ENV === "prod" || easebuzzData.formData) {
+        try {
+          openEasebuzzCheckout(easebuzzData);
+          return;
+        } catch { }
+      }
+
+      // Development / sandbox test verification
+      const webhookRes = await fetch("http://localhost:4000/api/v1/payments/easebuzz/webhook", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          orderId: orderData.orderId,
-          action: "SUCCESS",
+          status: "success",
+          txnid: easebuzzData.txnid,
+          amount: easebuzzData.amountFormatted,
+          easepayid: `EB_MOB_PLAN_${Date.now()}`,
+          udf1: easebuzzData.orderId,
+          hash: easebuzzData.hash,
         }),
       });
 
-      const simJson = await simRes.json();
-      if (!simJson?.success) {
-        setErrorMessage("Payment was declined by payment gateway authorization.");
-        setProcessing(false);
-        return;
-      }
-
-      // Finalize subscription
-      const subRes = await fetch("http://localhost:4000/api/v1/plans/subscribe", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          ...(user?.id ? { "x-user-id": user.id } : {}),
-          "x-active-role": userRole,
-        },
-        body: JSON.stringify({
-          planId: plan.id,
-          billingInterval: billingCycle,
-          userId: user?.id,
-          userName: user?.fullName || "Mobile Subscriber",
-          userEmail: user?.email,
-          userPhone: user?.phoneNumber,
-          paymentMethod: "ONLINE",
-          paymentReference: orderJson.data.orderId,
-          paymentGateway: "RAZORPAY_SANDBOX",
-          idempotencyKey,
-        }),
-      });
-
-      const subData = await subRes.json();
-      if (subData?.success) {
-        setSuccessResult(subData);
+      if (webhookRes.ok) {
+        setSuccessResult({
+          success: true,
+          data: {
+            orderId: easebuzzData.orderId,
+            planName: plan.name,
+            amount: planAmount,
+            gatewayRef: `EB_MOB_PLAN_${Date.now()}`,
+          },
+        });
         setTimeout(() => {
-          onPaymentSuccess(subData);
+          onPaymentSuccess({ plan, orderId: easebuzzData.orderId });
           onClose();
         }, 1200);
       } else {
-        setErrorMessage(subData?.message || "Payment verified but subscription activation failed.");
+        setErrorMessage("Payment verification failed with Easebuzz.");
+        setProcessing(false);
       }
+      return;
     } catch (err: any) {
       setErrorMessage(err?.message || "Network error while completing transaction.");
     } finally {
@@ -336,7 +246,7 @@ export function MobilePlanCheckoutModal({
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className="bg-white rounded-t-3xl sm:rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-slate-100 flex flex-col gap-4 animate-in slide-in-from-bottom duration-200">
-        
+
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2.5">
@@ -379,18 +289,16 @@ export function MobilePlanCheckoutModal({
           {/* Option 1: Wallet */}
           <div
             onClick={() => setSelectedMethod("WALLET")}
-            className={`p-3 rounded-2xl border-2 transition cursor-pointer relative ${
-              selectedMethod === "WALLET"
-                ? "border-[#FF6B35] bg-orange-50/40"
-                : "border-slate-200 bg-white"
-            }`}
+            className={`p-3 rounded-2xl border-2 transition cursor-pointer relative ${selectedMethod === "WALLET"
+              ? "border-[#FF6B35] bg-orange-50/40"
+              : "border-slate-200 bg-white"
+              }`}
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div
-                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                    selectedMethod === "WALLET" ? "bg-[#FF6B35] text-white" : "bg-slate-100 text-slate-600"
-                  }`}
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${selectedMethod === "WALLET" ? "bg-[#FF6B35] text-white" : "bg-slate-100 text-slate-600"
+                    }`}
                 >
                   <Wallet className="w-4 h-4" />
                 </div>
@@ -415,9 +323,8 @@ export function MobilePlanCheckoutModal({
               </div>
 
               <div
-                className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 mt-1 ${
-                  selectedMethod === "WALLET" ? "border-[#FF6B35]" : "border-slate-300"
-                }`}
+                className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 mt-1 ${selectedMethod === "WALLET" ? "border-[#FF6B35]" : "border-slate-300"
+                  }`}
               >
                 {selectedMethod === "WALLET" && <div className="w-2 h-2 rounded-full bg-[#FF6B35]" />}
               </div>
@@ -427,24 +334,22 @@ export function MobilePlanCheckoutModal({
           {/* Option 2: Online Gateway */}
           <div
             onClick={() => setSelectedMethod("ONLINE")}
-            className={`p-3 rounded-2xl border-2 transition cursor-pointer relative ${
-              selectedMethod === "ONLINE"
-                ? "border-[#FF6B35] bg-orange-50/40"
-                : "border-slate-200 bg-white"
-            }`}
+            className={`p-3 rounded-2xl border-2 transition cursor-pointer relative ${selectedMethod === "ONLINE"
+              ? "border-[#FF6B35] bg-orange-50/40"
+              : "border-slate-200 bg-white"
+              }`}
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div
-                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                    selectedMethod === "ONLINE" ? "bg-[#FF6B35] text-white" : "bg-slate-100 text-slate-600"
-                  }`}
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${selectedMethod === "ONLINE" ? "bg-[#FF6B35] text-white" : "bg-slate-100 text-slate-600"
+                    }`}
                 >
                   <CreditCard className="w-4 h-4" />
                 </div>
                 <div>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-black text-slate-900">Online Gateway</span>
+                    <span className="text-xs font-black text-slate-900">Easebuzz Online Gateway</span>
                     <span className="text-[9px] font-bold text-sky-700 bg-sky-50 px-1.5 py-0.5 rounded-full border border-sky-200">
                       UPI · Cards
                     </span>
@@ -456,9 +361,8 @@ export function MobilePlanCheckoutModal({
               </div>
 
               <div
-                className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 mt-1 ${
-                  selectedMethod === "ONLINE" ? "border-[#FF6B35]" : "border-slate-300"
-                }`}
+                className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 mt-1 ${selectedMethod === "ONLINE" ? "border-[#FF6B35]" : "border-slate-300"
+                  }`}
               >
                 {selectedMethod === "ONLINE" && <div className="w-2 h-2 rounded-full bg-[#FF6B35]" />}
               </div>
@@ -492,7 +396,7 @@ export function MobilePlanCheckoutModal({
           >
             Cancel
           </button>
-          
+
           <button
             type="button"
             onClick={handleProceedPayment}

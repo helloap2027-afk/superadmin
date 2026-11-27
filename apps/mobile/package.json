@@ -22,6 +22,7 @@
     "@hello/validation": "workspace:*",
     "expo": "~52.0.0",
     "expo-status-bar": "~2.0.0",
+    "firebase": "^13.2.0",
     "lucide-react": "^0.453.0",
     "next": "14.2.15",
     "react": "18.3.1",

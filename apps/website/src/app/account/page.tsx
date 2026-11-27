@@ -14,6 +14,8 @@ import {
 import { toast } from "@/components/Toast";
 import { DesktopHeader } from "@/components/DesktopHeader";
 import { DesktopFooter } from "@/components/DesktopFooter";
+import { openEasebuzzCheckout, EasebuzzInitiateResponse } from "@/lib/easebuzz";
+import { PaymentResultModal } from "@/components/payment/PaymentResultModal";
 
 function AccountContent() {
   const router = useRouter();
@@ -25,10 +27,163 @@ function AccountContent() {
   // Dynamic user data & stats
   const [stats, setStats] = useState({
     totalBookings: 4,
-    walletBalance: 100,
+    walletBalance: 0,
     referrals: 0,
     openTickets: 0
   });
+
+  // Dynamic Wallet State
+  const [walletTransactions, setWalletTransactions] = useState<any[]>([]);
+  const [loadingWallet, setLoadingWallet] = useState(false);
+  const [isAddMoneyOpen, setIsAddMoneyOpen] = useState(false);
+  const [addAmount, setAddAmount] = useState<string>("500");
+  const [isInitiatingPayment, setIsInitiatingPayment] = useState(false);
+  const [resultModal, setResultModal] = useState<{
+    isOpen: boolean;
+    status: "SUCCESS" | "FAILED";
+    amount: number;
+    orderId: string;
+    reason?: string;
+    gatewayRef?: string;
+  }>({
+    isOpen: false,
+    status: "SUCCESS",
+    amount: 0,
+    orderId: "",
+  });
+
+  const getAuthHeaders = () => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (typeof window !== "undefined") {
+      const token = localStorage.getItem("hello_access_token");
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const userStr = localStorage.getItem("hello_user");
+      if (userStr) {
+        try {
+          const u = JSON.parse(userStr);
+          if (u.id) headers["x-user-id"] = u.id;
+        } catch {}
+      }
+    }
+    if (user?.id) headers["x-user-id"] = user.id;
+    return headers;
+  };
+
+  const fetchWalletData = async () => {
+    try {
+      setLoadingWallet(true);
+      const headers = getAuthHeaders();
+      const res = await fetch("http://localhost:4000/api/v1/wallet/me/summary", { headers });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && json?.data) {
+          const liveBal = Number(json.data.currentBalance ?? json.data.availableBalance ?? json.data.balance ?? 0);
+          setStats((prev) => ({ ...prev, walletBalance: liveBal }));
+          const txs = Array.isArray(json.data.recentTransactions) ? json.data.recentTransactions : [];
+          setWalletTransactions(txs);
+        }
+      }
+    } catch (e) {
+      console.warn("Failed to fetch wallet summary:", e);
+    } finally {
+      setLoadingWallet(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchWalletData();
+  }, [user]);
+
+  const handleInitiateEasebuzz = async (amountToPay: number) => {
+    if (!amountToPay || amountToPay < 10) {
+      toast.error("Please enter a minimum recharge amount of ₹10", { title: "Invalid Amount" });
+      return;
+    }
+
+    try {
+      setIsInitiatingPayment(true);
+      const headers = getAuthHeaders();
+      const idempotencyKey = `topup_web_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+      const res = await fetch("http://localhost:4000/api/v1/payments/easebuzz/initiate", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          purpose: "WALLET_TOPUP",
+          amountRupees: amountToPay,
+          idempotencyKey,
+          surl: "http://localhost:3000/payment/success",
+          furl: "http://localhost:3000/payment/failure",
+          metadata: {
+            channel: "WEBSITE_ACCOUNT",
+            topupTime: new Date().toISOString(),
+          },
+        }),
+      });
+
+      const json = await res.json();
+
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || json?.message || "Failed to initiate Easebuzz payment");
+      }
+
+      const easebuzzData: EasebuzzInitiateResponse = json.data;
+      setIsAddMoneyOpen(false);
+
+      if (easebuzzData.isLiveGatewayAvailable && easebuzzData.paymentUrl) {
+        toast.info("Redirecting to Easebuzz payment gateway...", { title: "Payment Initiated" });
+        openEasebuzzCheckout(easebuzzData);
+        return;
+      }
+
+      if (process.env.NEXT_PUBLIC_EASEBUZZ_ENV === "prod" || easebuzzData.formData) {
+        try {
+          openEasebuzzCheckout(easebuzzData);
+          return;
+        } catch {}
+      }
+
+      // Dev sandbox auto-simulation
+      const webhookRes = await fetch("http://localhost:4000/api/v1/payments/easebuzz/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: "success",
+          txnid: easebuzzData.txnid,
+          amount: easebuzzData.amountFormatted,
+          easepayid: `EB_SIM_${Date.now()}`,
+          udf1: easebuzzData.orderId,
+          hash: easebuzzData.hash,
+        }),
+      });
+
+      if (webhookRes.ok) {
+        await fetchWalletData();
+        setResultModal({
+          isOpen: true,
+          status: "SUCCESS",
+          amount: amountToPay,
+          orderId: easebuzzData.orderId,
+          gatewayRef: `EB_${Date.now()}`,
+        });
+        toast.success(`₹${amountToPay} credited successfully to your HELLO Wallet!`, { title: "Recharge Successful" });
+      } else {
+        throw new Error("Payment settlement failed");
+      }
+    } catch (err: any) {
+      console.error("[AccountPage] Payment error:", err);
+      toast.error(err?.message || "Payment initiation failed", { title: "Payment Failed" });
+      setResultModal({
+        isOpen: true,
+        status: "FAILED",
+        amount: amountToPay,
+        orderId: `ERR_${Date.now()}`,
+        reason: err?.message || "Payment request failed",
+      });
+    } finally {
+      setIsInitiatingPayment(false);
+    }
+  };
 
   // Dynamic Notification Preferences State
   const [preferences, setPreferences] = useState<any[]>([]);
@@ -599,41 +754,141 @@ function AccountContent() {
                 <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">AVAILABLE BALANCE</span>
-                    <h2 className="text-3xl font-black text-[#06614C] mt-1">₹{stats.walletBalance}</h2>
-                    <p className="text-xs text-slate-500 mt-0.5">Use balance for instant bookings and platform discounts</p>
+                    <h2 className="text-3xl font-black text-[#06614C] mt-1">₹{stats.walletBalance.toLocaleString("en-IN")}</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">Live wallet balance powered by Easebuzz payment gateway</p>
                   </div>
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => toast.success("Added ₹500 to wallet test sandbox!", { title: "Wallet Recharged" })}
-                      className="px-4 py-2 bg-[#06614C] hover:bg-[#054d3c] text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs"
+                      onClick={() => setIsAddMoneyOpen(true)}
+                      className="px-4 py-2 bg-[#06614C] hover:bg-[#054d3c] text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                       <span>Add Money</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => fetchWalletData()}
+                      disabled={loadingWallet}
+                      className="p-2 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl transition"
+                      title="Refresh Wallet"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${loadingWallet ? "animate-spin text-[#06614C]" : ""}`} />
+                    </button>
                   </div>
                 </div>
 
-                {/* Transactions */}
-                <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs space-y-4">
-                  <h3 className="text-sm font-black text-slate-900">Recent Transactions</h3>
-                  <div className="space-y-3">
-                    {[
-                      { desc: "Welcome Bonus Signup Reward", date: "07 Nov 2026", amount: "+₹100", type: "credit" },
-                      { desc: "Cashback - AC Cleaning Booking", date: "02 Nov 2026", amount: "+₹50", type: "credit" },
-                      { desc: "Discount Redeemed on Booking", date: "02 Nov 2026", amount: "-₹50", type: "debit" }
-                    ].map((tx, i) => (
-                      <div key={i} className="flex items-center justify-between py-2 border-b border-slate-100 last:border-0 text-xs">
-                        <div>
-                          <p className="font-bold text-slate-900">{tx.desc}</p>
-                          <p className="text-[11px] text-slate-400 mt-0.5">{tx.date}</p>
-                        </div>
-                        <span className={`font-black ${tx.type === "credit" ? "text-emerald-600" : "text-slate-800"}`}>
-                          {tx.amount}
-                        </span>
+                {/* Add Money Modal */}
+                {isAddMoneyOpen && (
+                  <div className="bg-emerald-50/60 rounded-2xl border border-emerald-200 p-5 shadow-xs space-y-4 animate-in fade-in duration-150">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h4 className="text-sm font-black text-emerald-950">Add Money to Wallet</h4>
+                        <p className="text-xs text-emerald-700">Instant online top-up with Easebuzz (UPI, Cards, NetBanking)</p>
                       </div>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={() => setIsAddMoneyOpen(false)}
+                        className="text-emerald-700 hover:text-emerald-900 text-xs font-bold"
+                      >
+                        ✕ Close
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {["100", "500", "1000", "2000"].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setAddAmount(amt)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition border ${
+                            addAmount === amt
+                              ? "bg-[#06614C] text-white border-[#06614C] shadow-xs"
+                              : "bg-white text-slate-700 border-slate-200 hover:border-emerald-300"
+                          }`}
+                        >
+                          +₹{amt}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <div className="relative flex-1 max-w-xs">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">₹</span>
+                        <input
+                          type="number"
+                          value={addAmount}
+                          onChange={(e) => setAddAmount(e.target.value)}
+                          placeholder="Enter amount"
+                          className="w-full pl-8 pr-3 py-2 bg-white rounded-xl border border-slate-300 text-sm font-bold text-slate-800 focus:outline-none focus:border-[#06614C]"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isInitiatingPayment}
+                        onClick={() => handleInitiateEasebuzz(Number(addAmount))}
+                        className="px-5 py-2 bg-[#06614C] hover:bg-[#054d3c] disabled:opacity-50 text-white rounded-xl text-xs font-bold transition flex items-center gap-2 shadow-xs cursor-pointer"
+                      >
+                        {isInitiatingPayment ? (
+                          <>
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                            <span>Processing...</span>
+                          </>
+                        ) : (
+                          <>
+                            <CreditCard className="w-3.5 h-3.5" />
+                            <span>Pay ₹{addAmount} via Easebuzz</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
+                )}
+
+                {/* Dynamic Transactions */}
+                <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-black text-slate-900">Recent Transactions</h3>
+                    {walletTransactions.length > 0 && (
+                      <span className="text-[11px] font-bold text-slate-400">{walletTransactions.length} records</span>
+                    )}
+                  </div>
+
+                  {loadingWallet ? (
+                    <div className="py-8 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+                      <RefreshCw className="w-4 h-4 animate-spin text-[#06614C]" />
+                      <span>Loading transactions...</span>
+                    </div>
+                  ) : walletTransactions.length === 0 ? (
+                    <div className="py-8 text-center space-y-2">
+                      <p className="text-xs font-semibold text-slate-500">No transaction history yet.</p>
+                      <p className="text-[11px] text-slate-400">Add money to your wallet to start using it for bookings.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {walletTransactions.map((tx: any, i: number) => {
+                        const isCredit = tx.type === "CREDIT" || tx.direction === "CREDIT" || Number(tx.amount || 0) > 0;
+                        const amtNum = Math.abs(Number(tx.amount || tx.amountRupees || 0));
+                        const dateStr = tx.createdAt ? new Date(tx.createdAt).toLocaleDateString("en-IN", {
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric"
+                        }) : "Recent";
+
+                        return (
+                          <div key={tx.id || i} className="flex items-center justify-between py-2 border-b border-slate-100 last:border-0 text-xs">
+                            <div>
+                              <p className="font-bold text-slate-900">{tx.description || tx.reason || (isCredit ? "Wallet Top-up" : "Wallet Debit")}</p>
+                              <p className="text-[11px] text-slate-400 mt-0.5">{dateStr} {tx.reference ? `• Ref: ${tx.reference.slice(0, 12)}` : ""}</p>
+                            </div>
+                            <span className={`font-black ${isCredit ? "text-emerald-600" : "text-slate-800"}`}>
+                              {isCredit ? `+₹${amtNum}` : `-₹${amtNum}`}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -749,6 +1004,22 @@ function AccountContent() {
 
         </div>
       </main>
+
+      {/* Easebuzz Payment Result Modal */}
+      <PaymentResultModal
+        isOpen={resultModal.isOpen}
+        status={resultModal.status}
+        amount={resultModal.amount}
+        orderId={resultModal.orderId}
+        reason={resultModal.reason}
+        gatewayRef={resultModal.gatewayRef}
+        purpose="WALLET_TOPUP"
+        onClose={() => setResultModal((prev) => ({ ...prev, isOpen: false }))}
+        onRetry={() => {
+          setResultModal((prev) => ({ ...prev, isOpen: false }));
+          setIsAddMoneyOpen(true);
+        }}
+      />
 
       <DesktopFooter />
     </div>

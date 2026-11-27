@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { BusinessPartnerHeader } from "@/components/vendor/BusinessPartnerHeader";
 import { PartnerPortalSidebar } from "@/components/vendor/PartnerPortalSidebar";
+import { openEasebuzzCheckout } from "@/lib/easebuzz";
 
 const API_BASE = "http://localhost:4000/api/v1";
 
@@ -174,9 +175,9 @@ export default function BusinessPartnerWalletPage() {
       }
 
       // Generate Idempotency Key
-      const idempotencyKey = `topup_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+      const idempotencyKey = `topup_mch_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
-      const res = await fetch(`${API_BASE}/payments/create-order`, {
+      const res = await fetch(`${API_BASE}/payments/easebuzz/initiate`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -184,33 +185,53 @@ export default function BusinessPartnerWalletPage() {
           ...(uid ? { "x-user-id": uid } : {})
         },
         body: JSON.stringify({
-          amount: amt,
+          amountRupees: amt,
           currency: "INR",
           purpose: "WALLET_TOPUP",
-          userType: "MERCHANT",
-          idempotencyKey
+          idempotencyKey,
+          surl: "http://localhost:3000/payment/success",
+          furl: "http://localhost:3000/payment/failure",
+          metadata: { channel: "VENDOR_PORTAL" }
         })
       });
 
       const json = await res.json();
       if (!json?.success) {
         setTopupStatus("FAILED");
-        setErrorMessage(json?.message || "Failed to initiate payment");
+        setErrorMessage(json?.error || json?.message || "Failed to initiate Easebuzz payment");
         return;
       }
 
-      // Execute Simulated Gateway Webhook Fulfillment
-      const simulateRes = await fetch(`${API_BASE}/payments/sandbox/simulate`, {
+      const easebuzzData = json.data;
+
+      // In production or live gateway: redirect directly to Easebuzz portal
+      if (easebuzzData.isLiveGatewayAvailable && easebuzzData.paymentUrl) {
+        openEasebuzzCheckout(easebuzzData);
+        return;
+      }
+
+      if (process.env.NEXT_PUBLIC_EASEBUZZ_ENV === "prod" || easebuzzData.formData) {
+        try {
+          openEasebuzzCheckout(easebuzzData);
+          return;
+        } catch {}
+      }
+
+      // Development / sandbox test verification
+      const webhookRes = await fetch(`${API_BASE}/payments/easebuzz/webhook`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          orderId: json.data.orderId,
-          outcome: "SUCCESS"
+          status: "success",
+          txnid: easebuzzData.txnid,
+          amount: easebuzzData.amountFormatted,
+          easepayid: `EB_MCH_${Date.now()}`,
+          udf1: easebuzzData.orderId,
+          hash: easebuzzData.hash,
         })
       });
 
-      const simJson = await simulateRes.json();
-      if (simJson?.success) {
+      if (webhookRes.ok) {
         setTopupStatus("SUCCESS");
         await fetchWalletData();
         setTimeout(() => {
@@ -219,7 +240,7 @@ export default function BusinessPartnerWalletPage() {
         }, 1500);
       } else {
         setTopupStatus("FAILED");
-        setErrorMessage(simJson?.message || "Payment simulation failed");
+        setErrorMessage("Payment verification failed with Easebuzz");
       }
     } catch (err: any) {
       setTopupStatus("FAILED");

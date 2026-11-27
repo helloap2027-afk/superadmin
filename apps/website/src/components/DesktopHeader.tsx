@@ -75,7 +75,7 @@ export function DesktopHeader({
   onOpenAddBusiness,
   onOpenLogin,
   isLoggedIn,
-  userName = "Vinod Mobile Hub",
+  userName = "User",
   onDetectLiveGps,
   onOpenFastDeals,
   onLogout,
@@ -302,9 +302,9 @@ export function DesktopHeader({
     sessionUser?.businesses?.[0]?.name || 
     sessionUser?.ownedBusinesses?.[0]?.name || 
     userName ||
-    "Vinod Mobile Hub";
+    "Business Partner";
 
-  const partnerAvatarLetter = partnerBusinessName.trim().charAt(0).toUpperCase() || "V";
+  const partnerAvatarLetter = partnerBusinessName.trim().charAt(0).toUpperCase() || "B";
   const customerDisplayName = sessionUser?.fullName || userName || "User";
 
   const customerMenuItems = [
